@@ -91,6 +91,7 @@ const callback = (mutationList) => {
       if (!eventsMap.has(eventId)) {
         eventsMap.set(eventId, message);
         updateResources(opponentName, opponentResources, message);
+        renderOverlay(opponentName, opponentResources);
 
         console.log(opponentResources);
         chrome.storage.local.set(
@@ -107,39 +108,69 @@ const callback = (mutationList) => {
 // Create observer
 const observer = new MutationObserver(callback);
 
+// Show the panel right away so it's obvious the script is running
+renderOverlay(null, opponentResources);
+setOverlayStatus("Waiting for game log...");
+
 // Get the game events feed and player/opponent usernames
 const waitForElement = setInterval(() => {
   const gameFeedsContainer = document.querySelector(
     '[class*="gameFeedsContainer"]',
   );
 
-  if (!gameFeedsContainer) return;
+  if (!gameFeedsContainer) {
+    setOverlayStatus("Waiting for game log...");
+    return;
+  }
 
   const children = Array.from(gameFeedsContainer.children);
 
   playerName = document.querySelector('div[class^="usernameLarge"]')
-    .childNodes[0].textContent;
+    ?.childNodes[0]?.textContent;
 
-  opponentName = document
-    .querySelector('div[class^="opponentPlayerRow"]')
-    ?.querySelector('div[class*="playerInformation"]')
-    ?.querySelector('div[class^="informationWrapper"]')
-    ?.childNodes[0]?.querySelector('div[class^="username"]')
-    ?.childNodes[0].textContent;
+  opponentName = findOpponentName(playerName);
 
   const targetNode = children.find((child) =>
     child.querySelector('[class*="virtualContainer"]'),
   );
 
-  if (!targetNode || !playerName || !opponentName) return;
+  if (!targetNode || !playerName || !opponentName) {
+    const missing = [];
+    if (!targetNode) missing.push("log list");
+    if (!playerName) missing.push("your name");
+    if (!opponentName) missing.push("opponent name");
+    setOverlayStatus("Not found: " + missing.join(", "));
+    return;
+  }
 
   // Stop polling
   clearInterval(waitForElement);
   // Start observing
   observer.observe(targetNode, config);
+  renderOverlay(opponentName, opponentResources);
+  setOverlayStatus("Tracking");
 
   console.log("Observer attached!");
 }, 500);
+
+// Each player's display has a "username-..." div next to an "avatarAndPoints-..."
+// div. Collect those names and return the one that isn't ours (1v1 only).
+function findOpponentName(ownName) {
+  if (!ownName) return undefined;
+
+  const names = new Set();
+  document.querySelectorAll('[class*="avatarAndPoints"]').forEach((el) => {
+    const usernameEl = el.parentElement?.querySelector(
+      '[class^="username-"], [class*=" username-"]',
+    );
+    const name = usernameEl?.textContent.trim();
+    if (name && name !== ownName.trim()) names.add(name);
+  });
+
+  // Only trust the result if exactly one other player was found
+  if (names.size !== 1) return undefined;
+  return [...names][0];
+}
 
 //Takes an event message and updates the resources of the given player
 function updateResources(username, resources, eventString) {
@@ -268,6 +299,20 @@ function updateResources(username, resources, eventString) {
         applyDelta(resources, CITY_COST);
         break;
       }
+      break;
+    }
+
+    //Player discards cards on a 7 roll
+    //"[PLAYER] discards [RESOURCES]"
+    case "discarded": {
+      if (eventStringList[0] != username) break;
+      const delta = {};
+
+      for (const resource of eventStringList.slice(2, eventStringList.length)) {
+        delta[resource] = (delta[resource] ?? 0) - 1;
+      }
+
+      applyDelta(resources, delta);
       break;
     }
 
