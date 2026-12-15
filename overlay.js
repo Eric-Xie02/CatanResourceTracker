@@ -62,11 +62,6 @@ function createOverlay() {
         font-size: 11px;
         color: #aaa;
       }
-      .total {
-        margin-top: 4px;
-        padding-top: 4px;
-        border-top: 1px solid #444;
-      }
     </style>
     <div class="panel">
       <div class="header">
@@ -84,10 +79,6 @@ function createOverlay() {
           </div>`,
           )
           .join("")}
-        <div class="row total">
-          <span class="name">Total</span>
-          <span class="count" data-res="total">0</span>
-        </div>
         <div class="status"></div>
       </div>
     </div>
@@ -143,14 +134,11 @@ function renderOverlay(name, resources) {
 
   if (name) overlayRoot.querySelector(".title").textContent = name;
 
-  let total = 0;
   for (const [res, count] of Object.entries(resources)) {
-    total += count;
     const el = overlayRoot.querySelector(`[data-res="${res}"]`);
     if (!el) continue;
     el.textContent = count;
     // A negative count means an event was missed or misparsed
     el.classList.toggle("negative", count < 0);
   }
-  overlayRoot.querySelector('[data-res="total"]').textContent = total;
 }
